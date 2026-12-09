@@ -16,11 +16,7 @@ function App() {
   const [inputChat, setInputChat] = useState('')
   const [sedangMemuat, setSedangMemuat] = useState(false)
   const [pesanJawaban, setPesanJawaban] = useState('')
-
-  // ID sesi untuk menjaga urutan percakapan chatbot.
-  const [sessionId] = useState(
-    () => `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  )
+  const [chatState, setChatState] = useState(null)
 
   const mulaiLatihan = () => {
     setNomorSoal(0)
@@ -56,7 +52,6 @@ function App() {
     }
   }
 
-  // Fungsi chatbot dengan sessionId.
   const kirimPesan = async () => {
     if (!inputChat.trim() || sedangMemuat) return
 
@@ -71,8 +66,10 @@ function App() {
     setSedangMemuat(true)
 
     try {
-      const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3001')
-        .replace(/\/$/, '')
+      const apiUrl = (
+        import.meta.env.VITE_API_URL || 'http://localhost:3001'
+      ).replace(/\/$/, '')
+
       const response = await fetch(`${apiUrl}/api/chat`, {
         method: 'POST',
         headers: {
@@ -80,7 +77,7 @@ function App() {
         },
         body: JSON.stringify({
           message: pertanyaan,
-          sessionId: sessionId
+          state: chatState
         })
       })
 
@@ -94,11 +91,12 @@ function App() {
         throw new Error('Jawaban dari Asisten Belajar kosong.')
       }
 
+      setChatState(data.state || null)
+
       setPesanChat((sebelumnya) => [
         ...sebelumnya,
         { role: 'assistant', text: data.reply }
       ])
-
     } catch (error) {
       console.error('Kesalahan chatbot:', error)
 
@@ -204,9 +202,6 @@ function App() {
           <section className="bagian-menu">
             <h2>Latihan Soal</h2>
             <p>Soal {nomorSoal + 1} dari 3</p>
-            <p aria-live="polite">
-              Kemajuan: {Math.round(((nomorSoal + 1) / daftarSoal.length) * 100)}%
-            </p>
 
             <h3>{daftarSoal[nomorSoal].soal}</h3>
             <p>Petunjuk: {daftarSoal[nomorSoal].petunjuk}</p>

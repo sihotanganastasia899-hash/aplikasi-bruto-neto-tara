@@ -1,386 +1,329 @@
 
 import { useState } from 'react'
 import './App.css'
+import {
+  daftarSoal,
+  jawabanTepat,
+  ubahJawabanMenjadiAngka
+} from './latihan'
 
 function App() {
   const [halaman, setHalaman] = useState('Beranda')
+  const [nomorSoal, setNomorSoal] = useState(0)
   const [jawaban, setJawaban] = useState('')
-  const [status, setStatus] = useState('')
-  const [nomorSoal, setNomorSoal] = useState(1)
   const [jumlahBenar, setJumlahBenar] = useState(0)
-  const [soalSelesai, setSoalSelesai] = useState([])
+  const [pesanChat, setPesanChat] = useState([])
+  const [inputChat, setInputChat] = useState('')
+  const [sedangMemuat, setSedangMemuat] = useState(false)
+  const [pesanJawaban, setPesanJawaban] = useState('')
 
-  const menu = [
-    'Beranda',
-    'Materi',
+  // ID sesi untuk menjaga urutan percakapan chatbot.
+  const [sessionId] = useState(
+    () => `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  )
 
-    'Contoh Soal',
-    'Latihan',
-    'Hasil Belajar'
-  ]
-
-  const kunci = [10, 0.5, 9]
+  const mulaiLatihan = () => {
+    setNomorSoal(0)
+    setJumlahBenar(0)
+    setJawaban('')
+    setPesanJawaban('')
+    setHalaman('Latihan')
+  }
 
   const periksaJawaban = () => {
-    const nilai = Number(jawaban.replace(',', '.'))
+    const nilaiJawaban = ubahJawabanMenjadiAngka(jawaban)
 
-    if (jawaban.trim() === '') {
-      setStatus('Kosong')
+    if (!Number.isFinite(nilaiJawaban)) {
+      setPesanJawaban('Masukkan angka saja, misalnya 10 atau 0.5.')
       return
     }
 
-    if (!Number.isFinite(nilai)) {
-      setStatus('Coba')
-      return
-    }
+    if (jawabanTepat(jawaban, daftarSoal[nomorSoal].jawaban)) {
+      setJumlahBenar((sebelumnya) => sebelumnya + 1)
+      setPesanJawaban('')
 
-    if (nilai === kunci[nomorSoal - 1]) {
-      if (!soalSelesai.includes(nomorSoal)) {
-        setJumlahBenar(jumlahBenar + 1)
-        setSoalSelesai([...soalSelesai, nomorSoal])
+      if (nomorSoal === daftarSoal.length - 1) {
+        setHalaman('Hasil Belajar')
+      } else {
+        setNomorSoal((sebelumnya) => sebelumnya + 1)
       }
 
-      setStatus('Benar')
+      setJawaban('')
     } else {
-      setStatus('Coba')
+      setPesanJawaban(
+        `Belum tepat. Coba ingat: ${daftarSoal[nomorSoal].petunjuk}`
+      )
     }
   }
 
-  const soalBerikutnya = () => {
-    setNomorSoal(nomorSoal + 1)
-    setJawaban('')
-    setStatus('')
+  // Fungsi chatbot dengan sessionId.
+  const kirimPesan = async () => {
+    if (!inputChat.trim() || sedangMemuat) return
+
+    const pertanyaan = inputChat.trim()
+
+    setPesanChat((sebelumnya) => [
+      ...sebelumnya,
+      { role: 'user', text: pertanyaan }
+    ])
+
+    setInputChat('')
+    setSedangMemuat(true)
+
+    try {
+      const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3001')
+        .replace(/\/$/, '')
+      const response = await fetch(`${apiUrl}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: pertanyaan,
+          sessionId: sessionId
+        })
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Asisten Belajar gagal menjawab.')
+      }
+
+      if (!data.reply) {
+        throw new Error('Jawaban dari Asisten Belajar kosong.')
+      }
+
+      setPesanChat((sebelumnya) => [
+        ...sebelumnya,
+        { role: 'assistant', text: data.reply }
+      ])
+
+    } catch (error) {
+      console.error('Kesalahan chatbot:', error)
+
+      setPesanChat((sebelumnya) => [
+        ...sebelumnya,
+        {
+          role: 'assistant',
+          text: 'Maaf, Asisten Belajar belum dapat terhubung. Silakan coba lagi.'
+        }
+      ])
+    } finally {
+      setSedangMemuat(false)
+    }
   }
 
   return (
-    <div className="app">
-      <header className="navbar">
-        <h2>Belajar Matematika</h2>
-
-        <nav>
-          {menu.map((item) => (
-            <button
-              key={item}
-              className={halaman === item ? 'aktif' : ''}
-              onClick={() => setHalaman(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </nav>
+    <div className="aplikasi">
+      <header>
+        <h1>Belajar Matematika</h1>
+        <p>Bruto, Neto, dan Tara</p>
       </header>
 
-      <main className="konten">
+      <nav>
+        {[
+          'Beranda',
+          'Materi',
+          'Contoh Soal',
+          'Latihan',
+          'Asisten Belajar',
+          'Hasil Belajar'
+        ].map((menu) => (
+          <button
+            key={menu}
+            onClick={() => {
+              if (menu === 'Latihan') {
+                mulaiLatihan()
+              } else {
+                setHalaman(menu)
+              }
+            }}
+            className={halaman === menu ? 'tombol-aktif' : ''}
+          >
+            {menu}
+          </button>
+        ))}
+      </nav>
 
-        {/* HALAMAN BERANDA */}
+      <main>
         {halaman === 'Beranda' && (
-          <>
-            <img
-  src="/ilustrasi-bruto-neto-tara.png"
-  alt="Ilustrasi Bruto, Neto, dan Tara"
-  className="ilustrasi-beranda"
-/>
-
-            <section className="sambutan">
-              <p className="label">
-                PEMBELAJARAN MATEMATIKA SMP
-              </p>
-
-              <h1>Yuk, Belajar Bruto, Neto, dan Tara!</h1>
-
-              <p>
-                Pelajari konsep berat melalui contoh dan
-                permasalahan dalam kehidupan sehari-hari.
-              </p>
-
-              <button
-                className="tombol-utama"
-                onClick={() => setHalaman('Materi')}
-              >
-                Mulai Belajar
-              </button>
-            </section>
-
-            <section className="bagian-menu">
-              <h2>Selamat Datang!</h2>
-
-              <p>
-                Yuk, pelajari materi Bruto, Neto, dan Tara
-                dengan cara yang mudah dan menyenangkan.
-              </p>
-            </section>
-          </>
-        )}
-
-        {/* HALAMAN MATERI */}
-        {halaman === 'Materi' && (
-          <>
-            <section className="bagian-menu">
-              <h2>Mengenal Bruto, Neto, dan Tara</h2>
-
-              <p>
-                Dalam kehidupan sehari-hari, kita sering
-                menemukan berat barang dan kemasannya.
-                Misalnya, karung beras, botol minuman,
-                dan kemasan makanan.
-              </p>
-            </section>
-
-            <section className="bagian-menu">
-              <h2>1. Bruto</h2>
-
-              <p>
-                Bruto adalah berat keseluruhan suatu barang
-                beserta kemasannya.
-              </p>
-
-              <p>
-                Contoh: berat satu karung beras beserta
-                karungnya adalah 10 kg.
-              </p>
-            </section>
-
-            <section className="bagian-menu">
-              <h2>2. Neto</h2>
-
-              <p>
-                Neto adalah berat bersih suatu barang
-                tanpa kemasannya.
-              </p>
-
-              <p>
-                Contoh: berat beras di dalam karung
-                tanpa karungnya adalah 9,5 kg.
-              </p>
-            </section>
-
-            <section className="bagian-menu">
-              <h2>3. Tara</h2>
-
-              <p>
-                Tara adalah berat kemasan atau pembungkus
-                suatu barang.
-              </p>
-
-              <p>
-                Contoh: berat karung beras kosong adalah 0,5 kg.
-              </p>
-            </section>
-
-            <section className="bagian-menu">
-              <h2>Hubungan Bruto, Neto, dan Tara</h2>
-
-              <p>
-                Ketiga istilah tersebut memiliki hubungan
-                dalam perhitungan berat suatu barang.
-              </p>
-
-              <div className="rumus">
-                Bruto = Neto + Tara
-              </div>
-
-              <div className="rumus">
-                Neto = Bruto - Tara
-              </div>
-
-              <div className="rumus">
-                Tara = Bruto - Neto
-              </div>
-            </section>
-
-            <section className="bagian-menu">
-              <h2>Ingat, ya!</h2>
-
-              <p>
-                Bruto adalah berat keseluruhan,
-                neto adalah berat isi,
-                sedangkan tara adalah berat kemasan.
-              </p>
-            </section>
-          </>
-        )}
-
-        {/* HALAMAN CONTOH SOAL */}
-        {halaman === 'Contoh Soal' && (
           <section className="bagian-menu">
-            <h2>Contoh Soal</h2>
-
+            <h2>Selamat Datang!</h2>
             <p>
-              Sebuah karung beras memiliki berat keseluruhan
-              10 kg. Jika berat karung kosong adalah 0,5 kg,
-              berapakah neto beras tersebut?
+              Yuk, belajar memahami Bruto, Neto, dan Tara
+              melalui materi, contoh soal, dan latihan.
             </p>
-
-            <p><strong>Diketahui:</strong></p>
-            <p>Bruto = 10 kg</p>
-            <p>Tara = 0,5 kg</p>
-
-            <p><strong>Ditanyakan:</strong> Neto</p>
-
-            <p>
-              <strong>Rumus:</strong> Neto = Bruto - Tara
-            </p>
-
-            <p><strong>Penyelesaian:</strong></p>
-            <p>Neto = 10 - 0,5</p>
-            <p>Neto = 9,5 kg</p>
-
-            <p>
-              <strong>
-                Jadi, berat bersih beras adalah 9,5 kg.
-              </strong>
-            </p>
+            <button
+              className="tombol-utama"
+              onClick={() => setHalaman('Materi')}
+            >
+              Mulai Belajar
+            </button>
           </section>
         )}
 
-        {/* HALAMAN LATIHAN */}
+        {halaman === 'Materi' && (
+          <section className="bagian-menu">
+            <h2>Materi Bruto, Neto, dan Tara</h2>
+
+            <h3>1. Bruto</h3>
+            <p>Bruto adalah berat keseluruhan suatu barang beserta kemasannya.</p>
+
+            <h3>2. Neto</h3>
+            <p>Neto adalah berat bersih barang tanpa kemasan.</p>
+
+            <h3>3. Tara</h3>
+            <p>Tara adalah berat kemasan atau pembungkus barang.</p>
+
+            <h3>Hubungan Ketiganya</h3>
+            <p>Bruto = Neto + Tara</p>
+            <p>Neto = Bruto - Tara</p>
+            <p>Tara = Bruto - Neto</p>
+          </section>
+        )}
+
+        {halaman === 'Contoh Soal' && (
+          <section className="bagian-menu">
+            <h2>Contoh Soal</h2>
+            <p>
+              Sebuah karung beras memiliki bruto 12 kg dan
+              tara 2 kg. Berapakah netonya?
+            </p>
+            <p><strong>Diketahui:</strong></p>
+            <p>Bruto = 12 kg</p>
+            <p>Tara = 2 kg</p>
+            <p><strong>Ditanyakan:</strong> Neto?</p>
+            <p><strong>Penyelesaian:</strong></p>
+            <p>Neto = Bruto - Tara</p>
+            <p>Neto = 12 - 2 = 10 kg</p>
+          </section>
+        )}
+
         {halaman === 'Latihan' && (
           <section className="bagian-menu">
             <h2>Latihan Soal</h2>
-
-            <p>
-              Kerjakan soal berikut untuk menguji pemahamanmu!
+            <p>Soal {nomorSoal + 1} dari 3</p>
+            <p aria-live="polite">
+              Kemajuan: {Math.round(((nomorSoal + 1) / daftarSoal.length) * 100)}%
             </p>
 
-            <h3>Soal {nomorSoal} dari 3</h3>
-
-            {nomorSoal === 1 && (
-              <p>
-                Sebuah karung beras memiliki bruto 12 kg.
-                Jika tara 2 kg, berapakah netonya?
-              </p>
-            )}
-
-            {nomorSoal === 2 && (
-              <p>
-                Sebuah kotak makanan memiliki bruto 5 kg
-                dan neto 4,5 kg. Berapakah taranya?
-              </p>
-            )}
-
-            {nomorSoal === 3 && (
-              <p>
-                Sebuah kemasan memiliki neto 8 kg
-                dan tara 1 kg. Berapakah brutonya?
-              </p>
-            )}
-
-            <label htmlFor="jawaban">
-              Jawabanmu (kg):
-            </label>
+            <h3>{daftarSoal[nomorSoal].soal}</h3>
+            <p>Petunjuk: {daftarSoal[nomorSoal].petunjuk}</p>
 
             <input
-              id="jawaban"
               type="text"
-              inputMode="decimal"
-              placeholder="Masukkan jawaban"
               value={jawaban}
-              onChange={(e) => {
-                setJawaban(e.target.value)
-                setStatus('')
+              onChange={(e) => setJawaban(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && jawaban.trim()) periksaJawaban()
               }}
-              disabled={status === 'Benar'}
+              aria-label="Jawaban latihan"
+              placeholder="Masukkan jawaban..."
             />
+
+            {pesanJawaban && (
+              <p className="pesan-jawaban" role="alert">
+                {pesanJawaban}
+              </p>
+            )}
 
             <button
               className="tombol-utama"
               onClick={periksaJawaban}
-              disabled={status === 'Benar'}
+              disabled={!jawaban.trim()}
             >
               Periksa Jawaban
             </button>
-
-            {status === 'Kosong' && (
-              <p>Silakan isi jawaban terlebih dahulu.</p>
-            )}
-
-            {status === 'Benar' && (
-              <div>
-                <p>Hebat! Jawabanmu benar!</p>
-
-                {nomorSoal < 3 ? (
-                  <button
-                    className="tombol-utama"
-                    onClick={soalBerikutnya}
-                  >
-                    Soal Berikutnya
-                  </button>
-                ) : (
-                  <p>
-                    Selamat! Kamu telah menyelesaikan semua soal.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {status === 'Coba' && (
-              <div>
-                <p>
-                  Jawabanmu belum tepat. Jangan menyerah!
-                </p>
-
-                {nomorSoal === 1 && (
-                  <p>Petunjuk: Neto = Bruto - Tara.</p>
-                )}
-
-                {nomorSoal === 2 && (
-                  <p>Petunjuk: Tara = Bruto - Neto.</p>
-                )}
-
-                {nomorSoal === 3 && (
-                  <p>Petunjuk: Bruto = Neto + Tara.</p>
-                )}
-              </div>
-            )}
           </section>
         )}
 
-        {/* HALAMAN HASIL BELAJAR */}
-{halaman === 'Hasil Belajar' && (
-  <section className="hasil-belajar">
-    <div className="ikon-hasil">🏆</div>
+        {halaman === 'Asisten Belajar' && (
+          <section className="bagian-menu">
+            <h2>Asisten Belajar Bruto, Neto, dan Tara</h2>
 
-    <p className="label">HASIL PEMBELAJARAN</p>
+            <p>
+              Halo! Aku siap membantumu memahami materi.
+              Yuk, bertanya!
+            </p>
 
-    <h2>Hore! Latihan Selesai!</h2>
+            <div className="daftar-chat">
+              {pesanChat.map((pesan, index) => (
+                <div
+                  key={index}
+                  className={
+                    pesan.role === 'user'
+                      ? 'pesan-siswa'
+                      : 'pesan-asisten'
+                  }
+                >
+                  <strong>
+                    {pesan.role === 'user' ? 'Kamu' : 'Asisten Belajar'}
+                  </strong>
+                  <p>{pesan.text}</p>
+                </div>
+              ))}
 
-    <p>
-      Kamu sudah menyelesaikan latihan
-      Bruto, Neto, dan Tara.
-    </p>
+              {sedangMemuat && (
+                <p>Asisten Belajar sedang berpikir...</p>
+              )}
+            </div>
 
-    <div className="nilai-kartu">
-      <p>Nilai Akhir</p>
+            <div className="form-chat">
+              <input
+                type="text"
+                placeholder="Tuliskan pertanyaanmu..."
+                value={inputChat}
+                aria-label="Pertanyaan untuk Asisten Belajar"
+                onChange={(e) => setInputChat(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') kirimPesan()
+                }}
+                disabled={sedangMemuat}
+              />
 
-      <h1>{Math.round((jumlahBenar / 3) * 100)}</h1>
+              <button
+                className="tombol-utama"
+                onClick={kirimPesan}
+                disabled={sedangMemuat || !inputChat.trim()}
+              >
+                Kirim
+              </button>
+            </div>
+          </section>
+        )}
 
-      <p className="status-nilai">
-        {jumlahBenar === 3
-          ? 'Sangat Baik!'
-          : 'Tetap Semangat Belajar!'}
-      </p>
-    </div>
+        {halaman === 'Hasil Belajar' && (
+          <section className="hasil-belajar">
+            <div className="ikon-hasil">🏆</div>
+            <p className="label">HASIL PEMBELAJARAN</p>
+            <h2>Hore! Latihan Selesai!</h2>
+            <p>
+              Kamu sudah menyelesaikan latihan Bruto, Neto, dan Tara.
+            </p>
 
-    <div className="statistik-hasil">
-      <div>
-        <h3>{jumlahBenar}</h3>
-        <p>Jawaban Benar</p>
-      </div>
+            <div className="nilai-kartu">
+              <p>Nilai Akhir</p>
+              <h1>{Math.round((jumlahBenar / 3) * 100)}</h1>
+              <p>
+                {jumlahBenar === 3
+                  ? 'Sangat Baik!'
+                  : 'Tetap Semangat Belajar!'}
+              </p>
+            </div>
 
-      <div>
-        <h3>{3 - jumlahBenar}</h3>
-        <p>Jawaban Salah</p>
-      </div>
-    </div>
-
-    <p className="pesan-hasil">
-      {jumlahBenar === 3
-        ? 'Hebat! Semua jawabanmu benar. Terus pertahankan semangat belajarmu!'
-        : 'Terus berlatih agar pemahamanmu semakin baik!'}
-    </p>
-  </section>
-)}
-
+            <div className="statistik-hasil">
+              <div>
+                <h3>{jumlahBenar}</h3>
+                <p>Jawaban Benar</p>
+              </div>
+              <div>
+                <h3>{3 - jumlahBenar}</h3>
+                <p>Jawaban Salah</p>
+              </div>
+            </div>
+          </section>
+        )}
       </main>
 
       <footer>

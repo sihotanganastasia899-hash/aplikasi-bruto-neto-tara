@@ -1,5 +1,7 @@
+const PROMPT_ASISTEN = require('../prompt-rmt')
 
-const BATAS_JAWABAN = 400
+const BATAS_JAWABAN = 600
+const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
 
 const originDiizinkan = process.env.FRONTEND_ORIGIN
   ? process.env.FRONTEND_ORIGIN.split(',').map(origin => origin.trim())
@@ -9,9 +11,12 @@ const originDiizinkan = process.env.FRONTEND_ORIGIN
       'http://localhost:5174'
     ]
 
+// "netto" (dua t) juga dikenali.
+const POLA_NAMA = { bruto: 'bruto', neto: 'net{1,2}o', tara: 'tara' }
+
 function ambilAngka(teks, nama) {
   const pola = new RegExp(
-    '\\b' + nama + '\\s*(?:=|:)?\\s*(\\d+(?:[.,]\\d+)?)',
+    '\\b' + POLA_NAMA[nama] + '\\s*(?:=|:)?\\s*(\\d+(?:[.,]\\d+)?)',
     'i'
   )
   const hasil = teks.match(pola)
@@ -64,18 +69,56 @@ function periksaRumus(jenis, jawaban) {
   return pilihan[jenis].some(rumus => teks.includes(rumus))
 }
 
+// Ambil angka TERAKHIR agar "8 - 7 = 1" terbaca sebagai 1.
 function ambilJawabanAngka(teks) {
-  const cocok = teks.match(/-?\d+(?:[.,]\d+)?/)
-  return cocok ? Number(cocok[0].replace(',', '.')) : NaN
+  const semua = teks.match(/\d+(?:[.,]\d+)?/g)
+  return semua ? Number(semua[semua.length - 1].replace(',', '.')) : NaN
 }
 
-async function jawabDenganGemini(message) {
+function konteksSoal(state) {
+  const data = Object.entries(state.data)
+    .filter(([, nilai]) => nilai !== null)
+    .map(([nama, nilai]) => `${namaBesaran(nama)} = ${nilai} kg`)
+    .join(', ')
+  const tahap =
+    state.tahap === 'rumus'
+      ? 'siswa sedang memilih rumus'
+      : 'siswa sedang menghitung'
+
+  return `\n\nSOAL YANG SEDANG DIBAHAS: ${data}. Yang dicari: ${namaBesaran(state.jenis)}. Tahap: ${tahap}. Jawab pertanyaan siswa dengan singkat tanpa memberi jawaban akhir, lalu ajak siswa kembali ke langkah ini.`
+}
+
+// Riwayat dari frontend diubah ke format Gemini (maksimal 10 pesan).
+function susunRiwayat(history) {
+  const hasil = []
+
+  for (const h of (Array.isArray(history) ? history : []).slice(-10)) {
+    if (!h || typeof h.text !== 'string' || !h.text.trim()) continue
+
+    const role = h.role === 'assistant' ? 'model' : 'user'
+    const teks = h.text.slice(0, 1500)
+    const terakhir = hasil[hasil.length - 1]
+
+    if (terakhir && terakhir.role === role) {
+      terakhir.parts[0].text += '\n' + teks
+    } else {
+      hasil.push({ role, parts: [{ text: teks }] })
+    }
+  }
+
+  while (hasil.length && hasil[0].role !== 'user') hasil.shift()
+  while (hasil.length && hasil[hasil.length - 1].role === 'user') hasil.pop()
+
+  return hasil
+}
+
+async function jawabDenganGemini(message, history = [], konteks = '') {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('API Key Gemini belum tersedia.')
   }
 
   const response = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
     {
       method: 'POST',
       headers: {
@@ -84,22 +127,18 @@ async function jawabDenganGemini(message) {
       },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{
-            text: `Kamu adalah Asisten Belajar Matematika SMP kelas 8.
-Ajarkan Bruto, Neto, dan Tara dengan bahasa Indonesia sederhana.
-Gunakan contoh kehidupan sehari-hari.
-Bimbing siswa melalui pertanyaan singkat.
-Jangan langsung memberikan jawaban akhir soal latihan.
-Tetap fokus pada materi Bruto, Neto, dan Tara.`
-          }]
+          parts: [{ text: PROMPT_ASISTEN + konteks }]
         },
-        contents: [{
-          role: 'user',
-          parts: [{ text: message }]
-        }],
+        contents: [
+          ...susunRiwayat(history),
+          { role: 'user', parts: [{ text: message.slice(0, 1000) }] }
+        ],
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: BATAS_JAWABAN
+          maxOutputTokens: BATAS_JAWABAN,
+          // Tanpa ini, proses "berpikir" Gemini 2.5 bisa menghabiskan
+          // jatah token sehingga jawaban kosong.
+          thinkingConfig: { thinkingBudget: 0 }
         }
       })
     }
@@ -151,7 +190,7 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const { message, state: stateMasuk } = req.body || {}
+    const { message, state: stateMasuk, history } = req.body || {}
 
     if (typeof message !== 'string' || !message.trim()) {
       return res.status(400).json({ error: 'Pesan tidak boleh kosong.' })
@@ -160,10 +199,11 @@ module.exports = async function handler(req, res) {
     const teks = message.trim()
     let state = stateMasuk
 
+    // Perbaikan: 'selesai' kini termasuk tahap yang valid.
     if (
       state &&
       (
-        !['rumus', 'hitung'].includes(state.tahap) ||
+        !['rumus', 'hitung', 'selesai'].includes(state.tahap) ||
         !['bruto', 'neto', 'tara'].includes(state.jenis) ||
         !state.data ||
         !['bruto', 'neto', 'tara'].every(
@@ -180,7 +220,7 @@ module.exports = async function handler(req, res) {
       const jenis = tentukanJenis(teks)
 
       if (!jenis) {
-        const reply = await jawabDenganGemini(teks)
+        const reply = await jawabDenganGemini(teks, history)
         return kirim(res, reply)
       }
 
@@ -207,7 +247,7 @@ module.exports = async function handler(req, res) {
         return kirim(res, 'Nilai berat harus berupa angka yang tidak negatif. Coba periksa kembali soalmu.')
       }
 
-      state = { jenis, data, tahap: 'rumus' }
+      state = { jenis, data, tahap: 'rumus', salah: 0 }
 
       const diketahui = Object.entries(data)
         .filter(([, nilai]) => nilai !== null)
@@ -221,17 +261,35 @@ module.exports = async function handler(req, res) {
       )
     }
 
+    const salahSebelumnya =
+      Number.isInteger(state.salah) && state.salah >= 0 ? state.salah : 0
+
     // TAHAP 2: Memeriksa rumus.
     if (state.tahap === 'rumus') {
       if (!periksaRumus(state.jenis, teks)) {
-        return kirim(
-          res,
-          `Belum tepat. Ingat hubungan Bruto = Neto + Tara. Coba tuliskan rumus untuk mencari ${namaBesaran(state.jenis)}.`,
-          state
-        )
+        // Siswa bertanya, bukan menjawab: jawab singkat, tahap tetap.
+        if (teks.includes('?') && !teks.includes('=')) {
+          const reply = await jawabDenganGemini(teks, history, konteksSoal(state))
+          return kirim(res, reply, state)
+        }
+
+        const salah = salahSebelumnya + 1
+        state = { ...state, salah }
+        const dicari = namaBesaran(state.jenis)
+
+        let balasan
+        if (salah === 1) {
+          balasan = `Belum tepat. Ingat hubungan Bruto = Neto + Tara. Coba tuliskan rumus untuk mencari ${dicari}.`
+        } else if (salah === 2) {
+          balasan = `Belum tepat. Bruto adalah berat seluruhnya, yaitu Neto ditambah Tara. Pada soal ini yang dicari ${dicari}. Bagian mana yang sudah diketahui? Coba tuliskan rumusnya.`
+        } else {
+          balasan = `Hampir! Ini bantuannya: ${rumusUntuk(state.jenis)}. Coba tuliskan rumus itu dengan tanda =.`
+        }
+
+        return kirim(res, balasan, state)
       }
 
-      state = { ...state, tahap: 'hitung' }
+      state = { ...state, tahap: 'hitung', salah: 0 }
 
       return kirim(
         res,
@@ -246,10 +304,17 @@ module.exports = async function handler(req, res) {
       const hasil = hitung(state.jenis, state.data)
       const operasi = operasiUntuk(state.jenis, state.data)
 
+      if (!Number.isFinite(jawaban) && teks.includes('?')) {
+        const reply = await jawabDenganGemini(teks, history, konteksSoal(state))
+        return kirim(res, reply, state)
+      }
+
       if (
         !Number.isFinite(jawaban) ||
         Math.abs(jawaban - hasil) > 0.000001
       ) {
+        state = { ...state, salah: salahSebelumnya + 1 }
+
         return kirim(
           res,
           `Belum tepat. Tidak apa-apa, ayo coba lagi. Hitung kembali ${operasi}. Berapa hasilnya?`,
@@ -258,7 +323,7 @@ module.exports = async function handler(req, res) {
       }
 
       const jenis = state.jenis
-      state = { ...state, tahap: 'selesai' }
+      state = { ...state, tahap: 'selesai', salah: 0 }
 
       return kirim(
         res,

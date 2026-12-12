@@ -216,7 +216,9 @@ module.exports = async function handler(req, res) {
     }
 
     // TAHAP 1: Membaca soal cerita.
-    if (!state || state.tahap === 'selesai') {
+    const soalBaru = tentukanJenis(teks) !== null
+
+    if (!state || state.tahap === 'selesai' || soalBaru) {
       const jenis = tentukanJenis(teks)
 
       if (!jenis) {

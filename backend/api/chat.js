@@ -1,4 +1,10 @@
-const PROMPT_ASISTEN = require('../prompt-rmt')
+const fs = require('fs')
+const path = require('path')
+
+const PROMPT_ASISTEN = fs.readFileSync(
+  path.join(__dirname, '..', 'prompt-rmt.txt'),
+  'utf8'
+)
 
 const BATAS_JAWABAN = 600
 const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'

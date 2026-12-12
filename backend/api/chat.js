@@ -81,6 +81,12 @@ function ambilJawabanAngka(teks) {
   return semua ? Number(semua[semua.length - 1].replace(',', '.')) : NaN
 }
 
+function adalahPertanyaan(teks) {
+  return (
+    teks.includes('?') ||
+    /\b(apa|apakah|kenapa|mengapa|bagaimana|gimana|siapa|kapan|maksud)\b/i.test(teks)
+  )
+}
 function konteksSoal(state) {
   const data = Object.entries(state.data)
     .filter(([, nilai]) => nilai !== null)
@@ -276,7 +282,7 @@ module.exports = async function handler(req, res) {
     if (state.tahap === 'rumus') {
       if (!periksaRumus(state.jenis, teks)) {
         // Siswa bertanya, bukan menjawab: jawab singkat, tahap tetap.
-        if (teks.includes('?') && !teks.includes('=')) {
+if (adalahPertanyaan(teks) && !teks.includes('=')) {
           const reply = await jawabDenganGemini(teks, history, konteksSoal(state))
           return kirim(res, reply, state)
         }
@@ -312,7 +318,7 @@ module.exports = async function handler(req, res) {
       const hasil = hitung(state.jenis, state.data)
       const operasi = operasiUntuk(state.jenis, state.data)
 
-      if (!Number.isFinite(jawaban) && teks.includes('?')) {
+if (!Number.isFinite(jawaban) && adalahPertanyaan(teks)) {
         const reply = await jawabDenganGemini(teks, history, konteksSoal(state))
         return kirim(res, reply, state)
       }

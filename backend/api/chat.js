@@ -7,7 +7,7 @@ const PROMPT_ASISTEN = fs.readFileSync(
 )
 
 const BATAS_JAWABAN = 2000
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
 
 const originDiizinkan = process.env.FRONTEND_ORIGIN
   ? process.env.FRONTEND_ORIGIN.split(',').map(origin => origin.trim())
@@ -81,12 +81,14 @@ function ambilJawabanAngka(teks) {
   return semua ? Number(semua[semua.length - 1].replace(',', '.')) : NaN
 }
 
+// Pesan dianggap pertanyaan jika ada tanda tanya atau kata tanya.
 function adalahPertanyaan(teks) {
   return (
     teks.includes('?') ||
     /\b(apa|apakah|kenapa|mengapa|bagaimana|gimana|siapa|kapan|maksud)\b/i.test(teks)
   )
 }
+
 function konteksSoal(state) {
   const data = Object.entries(state.data)
     .filter(([, nilai]) => nilai !== null)
@@ -149,6 +151,7 @@ async function jawabDenganGemini(message, history = [], konteks = '') {
           temperature: 0.2,
           maxOutputTokens: BATAS_JAWABAN
         }
+      })
     }
   )
 
@@ -207,7 +210,7 @@ module.exports = async function handler(req, res) {
     const teks = message.trim()
     let state = stateMasuk
 
-    // Perbaikan: 'selesai' kini termasuk tahap yang valid.
+    // 'selesai' termasuk tahap yang valid.
     if (
       state &&
       (
@@ -278,7 +281,7 @@ module.exports = async function handler(req, res) {
     if (state.tahap === 'rumus') {
       if (!periksaRumus(state.jenis, teks)) {
         // Siswa bertanya, bukan menjawab: jawab singkat, tahap tetap.
-if (adalahPertanyaan(teks) && !teks.includes('=')) {
+        if (adalahPertanyaan(teks) && !teks.includes('=')) {
           const reply = await jawabDenganGemini(teks, history, konteksSoal(state))
           return kirim(res, reply, state)
         }
@@ -314,7 +317,7 @@ if (adalahPertanyaan(teks) && !teks.includes('=')) {
       const hasil = hitung(state.jenis, state.data)
       const operasi = operasiUntuk(state.jenis, state.data)
 
-if (!Number.isFinite(jawaban) && adalahPertanyaan(teks)) {
+      if (!Number.isFinite(jawaban) && adalahPertanyaan(teks)) {
         const reply = await jawabDenganGemini(teks, history, konteksSoal(state))
         return kirim(res, reply, state)
       }

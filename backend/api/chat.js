@@ -6,7 +6,7 @@ const PROMPT_ASISTEN = fs.readFileSync(
   'utf8'
 )
 
-const BATAS_JAWABAN = 600
+const BATAS_JAWABAN = 2000
 const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
 
 const originDiizinkan = process.env.FRONTEND_ORIGIN
@@ -147,12 +147,8 @@ async function jawabDenganGemini(message, history = [], konteks = '') {
         ],
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: BATAS_JAWABAN,
-          // Tanpa ini, proses "berpikir" Gemini 2.5 bisa menghabiskan
-          // jatah token sehingga jawaban kosong.
-          thinkingConfig: { thinkingBudget: 0 }
+          maxOutputTokens: BATAS_JAWABAN
         }
-      })
     }
   )
 
